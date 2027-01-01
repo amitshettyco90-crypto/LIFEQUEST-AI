@@ -55,6 +55,7 @@ def init_db():
                 start_time TEXT NOT NULL,
                 duration INTEGER NOT NULL,
                 notes TEXT DEFAULT '',
+                reminder_type TEXT DEFAULT 'normal_alarm',
                 status TEXT DEFAULT 'scheduled',
                 created_at TEXT NOT NULL,
                 completed_at TEXT,
@@ -95,6 +96,30 @@ def init_db():
                 value TEXT NOT NULL
             )
         """)
+
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS chat_messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                role TEXT NOT NULL,
+                content TEXT NOT NULL,
+                attachment TEXT DEFAULT '',
+                created_at TEXT NOT NULL
+            )
+        """)
+
+        # Safe migration for databases created before reminder types existed.
+        session_columns = {
+            row["name"]
+            for row in conn.execute(
+                "PRAGMA table_info(study_sessions)"
+            ).fetchall()
+        }
+
+        if "reminder_type" not in session_columns:
+            conn.execute(
+                "ALTER TABLE study_sessions "
+                "ADD COLUMN reminder_type TEXT DEFAULT 'normal_alarm'"
+            )
 
         conn.execute("""
             CREATE INDEX IF NOT EXISTS idx_sessions_date
@@ -207,6 +232,9 @@ def set_chapter_completed(chapter_id, completed=True):
         )
 
 
+REMINDER_TYPES = {"study_call", "normal_alarm", "sound"}
+
+
 def add_session(
     title,
     session_date,
@@ -214,7 +242,8 @@ def add_session(
     duration,
     subject_id=None,
     chapter="",
-    notes=""
+    notes="",
+    reminder_type="normal_alarm"
 ):
     title = title.strip()
 
@@ -224,15 +253,21 @@ def add_session(
     if int(duration) <= 0:
         raise ValueError("Duration must be greater than zero.")
 
+    reminder_type = reminder_type or "normal_alarm"
+
+    if reminder_type not in REMINDER_TYPES:
+        raise ValueError("Invalid reminder type.")
+
     with get_connection() as conn:
         cursor = conn.execute(
             """
             INSERT INTO study_sessions
             (
                 subject_id, chapter, title, session_date,
-                start_time, duration, notes, status, created_at
+                start_time, duration, notes, reminder_type,
+                status, created_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, 'scheduled', ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'scheduled', ?)
             """,
             (
                 subject_id,
@@ -242,6 +277,7 @@ def add_session(
                 str(start_time),
                 int(duration),
                 notes.strip(),
+                reminder_type,
                 datetime.now().isoformat()
             )
         )
@@ -278,7 +314,7 @@ def update_session(session_id, **fields):
     allowed = {
         "subject_id", "chapter", "title",
         "session_date", "start_time",
-        "duration", "notes", "status"
+        "duration", "notes", "status", "reminder_type"
     }
 
     updates = {
@@ -301,6 +337,9 @@ def update_session(session_id, **fields):
         "scheduled", "completed", "missed", "skipped"
     }:
         raise ValueError("Invalid session status.")
+
+    if "reminder_type" in updates and updates["reminder_type"] not in REMINDER_TYPES:
+        raise ValueError("Invalid reminder type.")
 
     assignments = ", ".join(
         f"{key} = ?" for key in updates
@@ -440,6 +479,45 @@ def save_setting(key, value):
             """,
             (key, str(value))
         )
+
+
+def get_int_setting(key, default=0):
+    try:
+        return int(float(get_setting(key, str(default))))
+    except (TypeError, ValueError):
+        return default
+
+
+def add_chat_message(role, content, attachment=""):
+    with get_connection() as conn:
+        cursor = conn.execute(
+            """
+            INSERT INTO chat_messages (role, content, attachment, created_at)
+            VALUES (?, ?, ?, ?)
+            """,
+            (role, content, attachment, datetime.now().isoformat())
+        )
+        return cursor.lastrowid
+
+
+def get_chat_messages(limit=200):
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT * FROM (
+                SELECT * FROM chat_messages
+                ORDER BY id DESC
+                LIMIT ?
+            ) ORDER BY id ASC
+            """,
+            (int(limit),)
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+
+def clear_chat_messages():
+    with get_connection() as conn:
+        conn.execute("DELETE FROM chat_messages")
 
 
 # Initialise the database when this module is imported.

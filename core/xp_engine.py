@@ -159,6 +159,73 @@ def get_longest_streak():
     return longest
 
 
+def get_completed_minutes():
+    sessions = database.get_sessions(status="completed")
+    return sum(int(session["duration"]) for session in sessions)
+
+
+def get_badges():
+    """Return achievement badges and whether each one is earned."""
+
+    sessions = database.get_sessions(status="completed")
+    completed = len(sessions)
+    minutes = sum(int(session["duration"]) for session in sessions)
+    longest = get_longest_streak()
+    xp = get_total_xp()
+
+    return [
+        {
+            "id": "first_step",
+            "icon": "🌱",
+            "name": "First Step",
+            "desc": "Complete your first session.",
+            "earned": completed >= 1
+        },
+        {
+            "id": "momentum",
+            "icon": "⚡",
+            "name": "Momentum",
+            "desc": "Reach a 3-day streak.",
+            "earned": longest >= 3
+        },
+        {
+            "id": "week_warrior",
+            "icon": "🔥",
+            "name": "Week Warrior",
+            "desc": "Reach a 7-day streak.",
+            "earned": longest >= 7
+        },
+        {
+            "id": "ten_hours",
+            "icon": "⏳",
+            "name": "Ten Hours In",
+            "desc": "Study for 10 total hours.",
+            "earned": minutes >= 600
+        },
+        {
+            "id": "half_century",
+            "icon": "🏆",
+            "name": "Half Century",
+            "desc": "Complete 50 sessions.",
+            "earned": completed >= 50
+        },
+        {
+            "id": "silver_mind",
+            "icon": "🥈",
+            "name": "Silver Mind",
+            "desc": "Reach the Silver rank.",
+            "earned": xp >= 500
+        },
+        {
+            "id": "diamond_discipline",
+            "icon": "💎",
+            "name": "Diamond Discipline",
+            "desc": "Reach the Diamond rank.",
+            "earned": xp >= 7000
+        }
+    ]
+
+
 def get_progress():
     xp = get_total_xp()
     next_rank = get_next_rank(xp)

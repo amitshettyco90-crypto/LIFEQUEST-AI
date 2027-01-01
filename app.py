@@ -1,137 +1,89 @@
+"""LIFEQUEST AI — application entry point."""
 
-import streamlit as st
-import pandas as pd
 from pathlib import Path
 
-from core import database, scheduler, xp_engine, intelligence
+import streamlit as st
+
+from core import database, scheduler
+from views import focus
+
+BASE_DIR = Path(__file__).resolve().parent
 
 st.set_page_config(
     page_title="LIFEQUEST AI",
     page_icon="🎯",
-    layout="wide"
+    layout="wide",
+    initial_sidebar_state="expanded",
 )
 
-# Load custom styling
-css_path = Path("assets/style.css")
+# Load theme stylesheet
+css_path = BASE_DIR / "assets" / "style.css"
 if css_path.exists():
     st.markdown(
-        f"<style>{css_path.read_text()}</style>",
-        unsafe_allow_html=True
+        f"<style>{css_path.read_text(encoding='utf-8')}</style>",
+        unsafe_allow_html=True,
     )
 
 database.init_db()
 
-# Header
-st.title("🎯 LIFEQUEST AI")
-st.caption("Your studies. Your schedule. Your discipline.")
+# Mark old scheduled sessions as missed (safe, keeps existing data)
+try:
+    scheduler.mark_overdue_as_missed()
+except Exception:
+    pass
 
-st.divider()
+from views import achievements, assistant, home, planner, settings  # noqa: E402
 
-# XP and rank information
-progress = xp_engine.get_progress()
+# (page function, sidebar title, mobile bottom label, icon, url path)
+NAV_ITEMS = [
+    (home.render, "Home", "Home", "🏠", "home"),
+    (planner.render, "Study Planner", "Planner", "📅", "planner"),
+    (assistant.render, "AI Assistant", "AI Chat", "🤖", "assistant"),
+    (achievements.render, "Achievements", "Awards", "🏆", "achievements"),
+    (settings.render, "Settings", "Settings", "⚙️", "settings"),
+]
+MOBILE_LABELS = ["Home", "Planner", "AI Chat", "Awards", "Settings"]
 
-col1, col2, col3, col4 = st.columns(4)
+pages = [
+    st.Page(fn, title=title, icon=icon, url_path=url_key, default=(index == 0))
+    for index, (fn, title, _, icon, url_key) in enumerate(NAV_ITEMS)
+]
 
-col1.metric("Current Rank", progress["rank"])
-col2.metric("Total XP", progress["xp"])
-col3.metric("Current Streak", f'{progress["current_streak"]} days')
-col4.metric("Longest Streak", f'{progress["longest_streak"]} days')
-
-st.divider()
-
-# Today's overview
-st.subheader("📅 Today's Overview")
-
-today_sessions = scheduler.get_today_sessions()
-
-completed = sum(
-    1 for session in today_sessions
-    if session.get("status") == "completed"
-)
-
-total = len(today_sessions)
-
-col1, col2, col3 = st.columns(3)
-
-col1.metric("Planned Sessions", total)
-col2.metric("Completed Sessions", completed)
-col3.metric("Remaining Sessions", max(0, total - completed))
-
-if total:
-    st.progress(completed / total)
-    st.caption(f"{completed} of {total} sessions completed")
-else:
-    st.info("No study sessions planned for today. Open Study Planner to create one.")
-
-# Today's sessions
-st.subheader("📚 Today's Study Sessions")
-
-if today_sessions:
-    for session in today_sessions:
-        with st.container(border=True):
-            st.markdown(f"**{session.get('subject', 'Study Session')}**")
-            st.write(session.get("chapter", "General study"))
-            st.caption(
-                f"Time: {session.get('start_time', 'Not specified')} · "
-                f"Duration: {session.get('duration', 0)} minutes"
-            )
-            st.write(f"Status: {session.get('status', 'scheduled').title()}")
-else:
-    st.caption("Your daily study list will appear here.")
-
-st.divider()
-
-# Next session
-st.subheader("⏰ Next Study Session")
-
-next_session = scheduler.get_next_session()
-
-if next_session:
-    st.info(
-        f"**{next_session.get('subject', 'Study')}** — "
-        f"{next_session.get('start_time', 'Time not specified')}"
+# Custom sidebar (desktop): brand + page links
+with st.sidebar:
+    st.markdown(
+        '<div class="lq-brand">'
+        '<div class="lq-brand-mark">🎯</div>'
+        '<div class="lq-brand-name">LIFEQUEST AI</div>'
+        '<div class="lq-brand-sub">Study · Focus · Discipline</div>'
+        '</div>',
+        unsafe_allow_html=True,
     )
-else:
-    st.info("No upcoming sessions. Plan your next study session.")
 
-# Recommendations
-st.divider()
-st.subheader("🧠 LIFEQUEST Recommendations")
+    for index, page in enumerate(pages):
+        st.page_link(page, label=NAV_ITEMS[index][1], icon=NAV_ITEMS[index][3])
 
-recommendations = intelligence.get_recommendations()
+    st.markdown(
+        '<div class="lq-side-foot">🔥 Build discipline, one session at a time. '
+        'Your progress stays on this device.</div>',
+        unsafe_allow_html=True,
+    )
 
-if recommendations:
-    for recommendation in recommendations[:4]:
-        st.write(f"💡 {recommendation}")
-else:
-    st.info("Your recommendations will appear here.")
+# Active focus timer shows on every page
+focus.render_active()
 
-# Weekly progress
-st.divider()
-st.subheader("📊 Weekly Progress")
+# Bottom navigation (mobile only; hidden on desktop by CSS)
+with st.container(key="bottom_nav"):
+    nav_cols = st.columns(5)
+    for index, col in enumerate(nav_cols):
+        with col:
+            st.page_link(
+                pages[index], label=MOBILE_LABELS[index], icon=NAV_ITEMS[index][3]
+            )
 
-weekly_data = scheduler.get_weekly_summary()
+# Navigation routing (links are custom rendered above)
+navigation = st.navigation(pages, position="hidden")
+navigation.run()
 
-if weekly_data:
-    chart_data = pd.DataFrame([
-        {
-            "Date": str(day),
-            "Planned Minutes": values.get("planned_minutes", 0),
-            "Completed Minutes": values.get("completed_minutes", 0)
-        }
-        for day, values in weekly_data.items()
-    ])
-
-    if not chart_data.empty:
-        st.bar_chart(
-            chart_data.set_index("Date")[
-                ["Planned Minutes", "Completed Minutes"]
-            ]
-        )
-else:
-    st.info("Your weekly study chart will appear once you start studying.")
-
-st.divider()
-
-st.caption("LIFEQUEST AI • Build discipline, one session at a time.")
-
+# Reminder dialogs (Study Call / Normal Alarm / Sound Reminder)
+focus.check_reminders()
