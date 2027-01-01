@@ -10,16 +10,14 @@ st.set_page_config(
 )
 
 st.title("📚 Study Planner")
-st.caption("Plan your sessions. Stay consistent. Make progress.")
+st.caption("Plan your sessions. Stay consistent.")
 
 st.divider()
 
-# Load subjects
 subjects = database.get_subjects()
 
 if not subjects:
-    st.warning("You haven't added any subjects yet.")
-    st.info("Open My Subjects first and add your subjects.")
+    st.warning("Add your subjects first in My Subjects.")
     st.stop()
 
 subject_options = {
@@ -27,23 +25,24 @@ subject_options = {
     for subject in subjects
 }
 
-# Create session
-st.subheader("➕ Create a Study Session")
+st.subheader("➕ Create Study Session")
 
-with st.form("create_session_form"):
+with st.form("create_session"):
 
     subject_name = st.selectbox(
-        "Choose Subject",
+        "Subject",
         list(subject_options.keys())
     )
 
-    chapter = st.text_input(
-        "Chapter / Topic",
-        placeholder="Example: Accounting Principles"
+    title = st.text_input(
+        "Session Title",
+        placeholder="Example: Evening Accounting Study"
     )
 
+    chapter = st.text_input("Chapter / Topic")
+
     session_date = st.date_input(
-        "Study Date",
+        "Date",
         value=date.today(),
         min_value=date.today()
     )
@@ -61,92 +60,67 @@ with st.form("create_session_form"):
         step=15
     )
 
-    notes = st.text_area(
-        "Notes (optional)",
-        placeholder="What do you want to complete?"
-    )
+    notes = st.text_area("Notes")
 
     submitted = st.form_submit_button(
-        "Create Study Session",
+        "Create Session",
         use_container_width=True
     )
 
     if submitted:
-
-        if not chapter.strip():
-            st.error("Please enter a chapter or topic.")
-
+        if not title.strip():
+            st.error("Enter a session title.")
         else:
             try:
                 database.add_session(
+                    title=title,
                     subject_id=subject_options[subject_name],
-                    chapter=chapter.strip(),
-                    session_date=str(session_date),
+                    chapter=chapter,
+                    session_date=session_date,
                     start_time=start_time.strftime("%H:%M"),
-                    duration=int(duration),
-                    notes=notes.strip()
+                    duration=duration,
+                    notes=notes
                 )
 
-                st.success("Study session created successfully!")
+                st.success("Study session created!")
                 st.rerun()
 
             except Exception as e:
-                st.error(f"Could not create session: {e}")
+                st.error(f"Error: {e}")
 
 st.divider()
 
-# Display sessions
-st.subheader("🗓️ Your Study Sessions")
+st.subheader("🗓️ All Study Sessions")
 
-try:
-    sessions = database.get_sessions()
+sessions = database.get_sessions()
 
-    if not sessions:
-        st.info("No study sessions yet. Create your first session above.")
+if not sessions:
+    st.info("No sessions created yet.")
 
-    else:
-        for session in sessions:
+else:
+    for session in sessions:
 
-            with st.container(border=True):
+        with st.container(border=True):
 
-                st.markdown(
-                    f"### {session.get('subject', 'Study Session')}"
-                )
+            st.markdown(f"### {session['title']}")
 
-                st.write(
-                    f"**Chapter:** {session.get('chapter', 'General study')}"
-                )
+            st.write(
+                f"**Subject:** {session.get('subject_name') or 'Unassigned'}"
+            )
 
-                st.write(
-                    f"**Date:** {session.get('session_date', 'Not specified')}"
-                )
+            st.write(f"**Chapter:** {session['chapter']}")
+            st.write(f"**Date:** {session['session_date']}")
+            st.write(f"**Time:** {session['start_time']}")
+            st.write(f"**Duration:** {session['duration']} minutes")
+            st.write(f"**Status:** {session['status'].title()}")
 
-                st.write(
-                    f"**Time:** {session.get('start_time', 'Not specified')}"
-                )
+            if session["notes"]:
+                st.caption(session["notes"])
 
-                st.write(
-                    f"**Duration:** {session.get('duration', 0)} minutes"
-                )
-
-                status = session.get("status", "scheduled")
-
-                st.write(f"**Status:** {status.title()}")
-
-                if session.get("notes"):
-                    st.caption(session["notes"])
-
-                session_id = session.get("id")
-
-                if session_id and status != "completed":
-                    if st.button(
-                        "Delete Session",
-                        key=f"delete_{session_id}"
-                    ):
-                        database.delete_session(session_id)
-                        st.success("Session deleted.")
-                        st.rerun()
-
-except Exception as e:
-    st.error(f"Unable to load sessions: {e}")
-
+            if session["status"] == "scheduled":
+                if st.button(
+                    "Delete Session",
+                    key=f"delete_{session['id']}"
+                ):
+                    database.delete_session(session["id"])
+                    st.rerun()
